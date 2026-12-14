@@ -1,0 +1,1105 @@
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local ProximityPromptService = game:GetService("ProximityPromptService")
+local VirtualUser = game:GetService("VirtualUser")
+local StarterGui = game:GetService("StarterGui")
+local HttpService = game:GetService("HttpService")
+local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local player = Players.LocalPlayer
+local buttonCooldowns = {}
+local function withCooldown(key, handler, delay)
+    local now = tick()
+    delay = delay or 0.25
+    if buttonCooldowns[key] and now - buttonCooldowns[key] < delay then
+        return
+    end
+    buttonCooldowns[key] = now
+    if type(handler) == "function" then
+        handler()
+    end
+end
+local function applySavedKeybindToButton(button)
+    if not button or not button.Name then return end
+    if not savedConfig or not savedConfig.keybinds then return end
+    local stored = savedConfig.keybinds[button.Name]
+    if type(stored) ~= "string" then return end
+    local keyCode = Enum.KeyCode[stored]
+    if keyCode then
+        setButtonKeybind(button, keyCode)
+    end
+end
+local ACTIVE_COLOR = Color3.fromRGB(0, 150, 0)
+local CHECKMARK = "✅"
+local character = player.Character or player.CharacterAdded:Wait()
+local themes = {
+    Black = Color3.fromRGB(0, 0, 0),
+    Blue = Color3.fromRGB(0, 170, 255),
+    Red = Color3.fromRGB(255, 70, 70),
+    Green = Color3.fromRGB(70, 255, 140),
+    Purple = Color3.fromRGB(180, 70, 255)
+}
+local currentThemeName = "Black"
+local currentThemeColor = themes[currentThemeName]
+local CONFIG_FILE = "Vexuhub_" .. player.Name .. "_config.json"
+local canUseFS = typeof(isfile) == "function" and typeof(readfile) == "function" and typeof(writefile) == "function"
+savedConfig = {
+    theme = currentThemeName,
+    keybinds = {}
+}
+local function loadConfig()
+    if not canUseFS then return end
+    if not isfile(CONFIG_FILE) then return end
+    local ok, data = pcall(readfile, CONFIG_FILE)
+    if not ok or not data or data == "" then return end
+    local okDecode, decoded = pcall(function()
+        return HttpService:JSONDecode(data)
+    end)
+    if not okDecode or type(decoded) ~= "table" then return end
+    if type(decoded.theme) == "string" and themes[decoded.theme] then
+        currentThemeName = decoded.theme
+        currentThemeColor = themes[currentThemeName]
+        savedConfig.theme = currentThemeName
+    end
+    if type(decoded.keybinds) == "table" then
+        savedConfig.keybinds = decoded.keybinds
+    end
+end
+local function saveConfig()
+    if not canUseFS then return end
+    savedConfig.theme = currentThemeName
+    local okEncode, encoded = pcall(function()
+        return HttpService:JSONEncode(savedConfig)
+    end)
+    if not okEncode then return end
+    pcall(writefile, CONFIG_FILE, encoded)
+end
+loadConfig()
+local function applyTheme(elements, color)
+    for _, obj in ipairs(elements) do
+        if obj:IsA("Frame") or obj:IsA("TextButton") or obj:IsA("TextLabel") then
+            if obj.Name ~= "Background" then
+                obj.BackgroundColor3 = color
+            end
+        end
+        if obj:IsA("TextButton") or obj:IsA("TextLabel") then
+            obj.TextColor3 = Color3.new(1, 1, 1)
+        end
+    end
+end
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "VexuhubUI"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = player:WaitForChild("PlayerGui")
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 400, 0, 260)
+mainFrame.Position = UDim2.new(0.5, -200, 0.5, -130)
+mainFrame.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.Parent = screenGui
+local topBar = Instance.new("Frame")
+topBar.Name = "TopBar"
+topBar.Size = UDim2.new(1, 0, 0, 30)
+topBar.Position = UDim2.new(0, 0, 0, 0)
+topBar.BackgroundColor3 = currentThemeColor
+topBar.BorderSizePixel = 0
+topBar.Parent = mainFrame
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Name = "TitleLabel"
+titleLabel.Size = UDim2.new(0, 120, 1, 0)
+titleLabel.Position = UDim2.new(0, 8, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "XENT v0.1"
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextSize = 18
+titleLabel.TextColor3 = Color3.new(1, 1, 1)
+titleLabel.Parent = topBar
+local exitButton = Instance.new("TextButton")
+exitButton.Name = "ExitButton"
+exitButton.Size = UDim2.new(0, 40, 0, 24)
+exitButton.Position = UDim2.new(1, -46, 0.5, -12)
+exitButton.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+exitButton.Text = "X"
+exitButton.Font = Enum.Font.GothamBold
+exitButton.TextSize = 18
+exitButton.TextColor3 = Color3.new(1, 1, 1)
+exitButton.Parent = topBar
+local minimizeButton = Instance.new("TextButton")
+minimizeButton.Name = "MinimizeButton"
+minimizeButton.Size = UDim2.new(0, 34, 0, 24)
+minimizeButton.Position = UDim2.new(1, -84, 0.5, -12)
+minimizeButton.BackgroundColor3 = currentThemeColor
+minimizeButton.Text = "-"
+minimizeButton.Font = Enum.Font.GothamBold
+minimizeButton.TextSize = 18
+minimizeButton.TextColor3 = Color3.new(1, 1, 1)
+minimizeButton.Parent = topBar
+local tabBar = Instance.new("Frame")
+tabBar.Name = "TabBar"
+tabBar.Size = UDim2.new(1, 0, 0, 28)
+tabBar.Position = UDim2.new(0, 0, 0, 30)
+tabBar.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+tabBar.BorderSizePixel = 0
+tabBar.Parent = mainFrame
+local function createTabButton(name, order)
+    local btn = Instance.new("TextButton")
+    btn.Name = name .. "Tab"
+    btn.Size = UDim2.new(0, 90, 1, 0)
+    btn.Position = UDim2.new(0, 8 + (order - 1) * 94, 0, 0)
+    btn.BackgroundColor3 = currentThemeColor
+    btn.Text = name
+    btn.Font = Enum.Font.GothamSemibold
+    btn.TextSize = 14
+    btn.TextColor3 = Color3.new(1, 1, 1)
+    btn.Parent = tabBar
+    return btn
+end
+local mainTabButton = createTabButton("Main", 1)
+local miscTabButton = createTabButton("Misc", 2)
+local settingsTabButton = createTabButton("Settings", 3)
+local pagesFrame = Instance.new("Frame")
+pagesFrame.Name = "PagesFrame"
+pagesFrame.Size = UDim2.new(1, -20, 1, -68)
+pagesFrame.Position = UDim2.new(0, 10, 0, 60)
+pagesFrame.BackgroundColor3 = Color3.fromRGB(5, 5, 5)
+pagesFrame.BorderSizePixel = 0
+pagesFrame.Parent = mainFrame
+local function createPage(name)
+    local page = Instance.new("Frame")
+    page.Name = name .. "Page"
+    page.Size = UDim2.new(1, 0, 1, 0)
+    page.Position = UDim2.new(0, 0, 0, 0)
+    page.BackgroundTransparency = 1
+    page.Visible = false
+    page.Parent = pagesFrame
+    return page
+end
+local mainPage = createPage("Main")
+local miscPage = createPage("Misc")
+local settingsPage = createPage("Settings")
+local restoreButton = Instance.new("TextButton")
+restoreButton.Name = "RestoreButton"
+restoreButton.Size = UDim2.new(0, 44, 0, 44)
+restoreButton.Position = UDim2.new(0, 10, 0, 10)
+restoreButton.BackgroundColor3 = currentThemeColor
+restoreButton.Text = "X"
+restoreButton.Font = Enum.Font.GothamBold
+restoreButton.TextSize = 20
+restoreButton.TextColor3 = Color3.new(1, 1, 1)
+restoreButton.Visible = false
+restoreButton.Parent = screenGui
+local restoreDragging = false
+local restoreDragStart
+local restoreStartPos
+local restoreWasDragged = false
+restoreButton.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        restoreDragging = true
+        restoreWasDragged = false
+        restoreDragStart = input.Position
+        restoreStartPos = restoreButton.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                restoreDragging = false
+                -- if the button was dragged, also reopen the hub when the drag ends
+                if restoreWasDragged then
+                    showHub()
+                end
+            end
+        end)
+    end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement then
+        if restoreDragging then
+            local delta = input.Position - restoreDragStart
+            -- consider it a drag once we've moved a little bit
+            if math.abs(delta.X) > 2 or math.abs(delta.Y) > 2 then
+                restoreWasDragged = true
+            end
+            restoreButton.Position = UDim2.new(
+                restoreStartPos.X.Scale,
+                restoreStartPos.X.Offset + delta.X,
+                restoreStartPos.Y.Scale,
+                restoreStartPos.Y.Offset + delta.Y
+            )
+        end
+    end
+end)
+local function hideHub()
+    mainFrame.Visible = false
+    restoreButton.Visible = true
+end
+local function showHub()
+    mainFrame.Visible = true
+    restoreButton.Visible = false
+end
+minimizeButton.MouseButton1Click:Connect(hideHub)
+restoreButton.MouseButton1Click:Connect(showHub)
+local function showPage(pageName)
+    mainPage.Visible = (pageName == "Main")
+    miscPage.Visible = (pageName == "Misc")
+    settingsPage.Visible = (pageName == "Settings")
+end
+mainTabButton.MouseButton1Click:Connect(function()
+    showPage("Main")
+end)
+miscTabButton.MouseButton1Click:Connect(function()
+    showPage("Misc")
+end)
+settingsTabButton.MouseButton1Click:Connect(function()
+    showPage("Settings")
+end)
+showPage("Main")
+local toggleIndicators = {} -- now stores per-button keybind TextBoxes
+local buttonKeybinds = {}
+local buttonClickHistory = {}
+local buttonUpdateFunctions = {}
+local buttonActions = {}
+local function setButtonState(button, isActive)
+    button.BackgroundColor3 = isActive and Color3.fromRGB(0, 255, 0) or currentThemeColor
+end
+local function refreshButtonLabel(button)
+    local updater = buttonUpdateFunctions[button]
+    if updater then
+        updater()
+    end
+end
+function setButtonKeybind(button, keyCode)
+    buttonKeybinds[button] = keyCode
+    if button and button.Name and savedConfig and savedConfig.keybinds then
+        local key = button.Name
+        if keyCode then
+            local name = keyCode.Name or tostring(keyCode)
+            savedConfig.keybinds[key] = name
+        else
+            savedConfig.keybinds[key] = nil
+        end
+        saveConfig()
+    end
+    -- keep the TextBox in sync with the stored keybind
+    local keyBox = toggleIndicators[button]
+    if keyBox and keyBox:IsA("TextBox") then
+        if keyCode then
+            keyBox.Text = keyCode.Name or tostring(keyCode)
+        else
+            keyBox.Text = ""
+        end
+    end
+    refreshButtonLabel(button)
+end
+local function recordButtonClick(button)
+    local now = tick()
+    local history = buttonClickHistory[button]
+    if not history then
+        history = {}
+        buttonClickHistory[button] = history
+    end
+    table.insert(history, now)
+    if #history > 3 then
+        table.remove(history, 1)
+    end
+    if #history == 3 and (history[3] - history[1]) <= 2.5 then
+        buttonClickHistory[button] = {}
+        setButtonKeybind(button, nil)
+        if keybindTargetButton == button then
+            keybindTargetButton = nil
+        end
+    end
+end
+local function attachIndicatorLabel(button)
+    -- now creates a small TextBox on each button for keybind input
+    if isMobile then return end
+    if toggleIndicators[button] then return end
+    local box = Instance.new("TextBox")
+    box.Name = "KeyBox"
+    box.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+    box.BackgroundTransparency = 0.3
+    -- small square on the far left edge of the button
+    box.Size = UDim2.new(0, 18, 0, 18)
+    box.Position = UDim2.new(0, 4, 0.5, -9)
+    box.Font = button.Font
+    box.TextSize = button.TextSize
+    box.TextColor3 = button.TextColor3
+    box.ClearTextOnFocus = false
+    box.TextXAlignment = Enum.TextXAlignment.Center
+    box.TextYAlignment = Enum.TextYAlignment.Center
+    box.Text = ""
+    box.Parent = button
+    -- double-click the box quickly to reset the keybind
+    local lastClick = 0
+    box.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            local now = tick()
+            if now - lastClick <= 0.35 then
+                lastClick = 0
+                box.Text = ""
+                setButtonKeybind(button, nil)
+            else
+                lastClick = now
+            end
+        end
+    end)
+    box.FocusLost:Connect(function()
+        local text = box.Text or ""
+        -- use only the first word and only letters (no numbers/symbols)
+        local word = string.match(text, "^%s*([A-Za-z]+)%s*") or ""
+        if word == "" then
+            setButtonKeybind(button, nil)
+            return
+        end
+        -- For single-letter keys (e.g. "f") use upper-case so it matches
+        -- Enum.KeyCode.F. For multi-letter names (e.g. "LeftShift") keep
+        -- the original casing so Enum.KeyCode lookup works.
+        local lookup
+        if #word == 1 then
+            lookup = string.upper(word)
+        else
+            lookup = word
+        end
+        local keyCode = Enum.KeyCode[lookup]
+        if keyCode then
+            setButtonKeybind(button, keyCode)
+        else
+            -- invalid name, clear
+            setButtonKeybind(button, nil)
+        end
+    end)
+    toggleIndicators[button] = box
+end
+local function wrapText(button, active, text)
+    -- no more [] prefix; just set the main label text
+    button.Text = text
+end
+local keybindModeEnabled = false
+local keybindTargetButton
+local keybindPromptFrame
+local keybindMainLabel
+local keybindSubLabel
+local keybindInputConnection
+local function ensureKeybindPrompt()
+    if keybindPromptFrame then return end
+    keybindPromptFrame = Instance.new("Frame")
+    keybindPromptFrame.Name = "KeybindPrompt"
+    keybindPromptFrame.Size = UDim2.new(0, 380, 0, 40)
+    keybindPromptFrame.Position = UDim2.new(0.5, -190, 0, -40)
+    keybindPromptFrame.BackgroundTransparency = 1
+    keybindPromptFrame.Parent = screenGui
+    keybindMainLabel = Instance.new("TextLabel")
+    keybindMainLabel.BackgroundTransparency = 1
+    keybindMainLabel.Size = UDim2.new(1, 0, 0, 20)
+    keybindMainLabel.Position = UDim2.new(0, 0, 0, 0)
+    keybindMainLabel.Font = Enum.Font.GothamSemibold
+    keybindMainLabel.TextSize = 16
+    keybindMainLabel.TextColor3 = Color3.new(1, 1, 1)
+    keybindMainLabel.TextStrokeColor3 = Color3.new(0, 0, 0)
+    keybindMainLabel.TextStrokeTransparency = 0
+    keybindMainLabel.Text = "click a button and press a word on your keyboard."
+    keybindMainLabel.TextXAlignment = Enum.TextXAlignment.Center
+    keybindMainLabel.TextYAlignment = Enum.TextYAlignment.Center
+    keybindMainLabel.Parent = keybindPromptFrame
+    keybindSubLabel = Instance.new("TextLabel")
+    keybindSubLabel.BackgroundTransparency = 1
+    keybindSubLabel.Size = UDim2.new(1, 0, 0, 18)
+    keybindSubLabel.Position = UDim2.new(0, 0, 0, 20)
+    keybindSubLabel.Font = Enum.Font.Gotham
+    keybindSubLabel.TextSize = 14
+    keybindSubLabel.TextColor3 = Color3.new(1, 1, 1)
+    keybindSubLabel.TextStrokeColor3 = Color3.new(0, 0, 0)
+    keybindSubLabel.TextStrokeTransparency = 0
+    keybindSubLabel.Text = "click the same button 3 times to reset it"
+    keybindSubLabel.TextXAlignment = Enum.TextXAlignment.Center
+    keybindSubLabel.TextYAlignment = Enum.TextYAlignment.Center
+    keybindSubLabel.Parent = keybindPromptFrame
+    keybindPromptFrame.Visible = false
+end
+local function fadeOutKeybindPrompt()
+    if not keybindPromptFrame or not keybindPromptFrame.Visible then return end
+    task.spawn(function()
+        for i = 0, 10 do
+            local t = i / 10
+            if keybindMainLabel then
+                keybindMainLabel.TextTransparency = t
+                keybindMainLabel.TextStrokeTransparency = t
+            end
+            if keybindSubLabel then
+                keybindSubLabel.TextTransparency = t
+                keybindSubLabel.TextStrokeTransparency = t
+            end
+            task.wait(0.03)
+        end
+        if keybindPromptFrame then
+            keybindPromptFrame.Visible = false
+        end
+    end)
+end
+local function showKeybindPrompt()
+    ensureKeybindPrompt()
+    keybindPromptFrame.Visible = true
+    keybindMainLabel.TextTransparency = 0
+    keybindMainLabel.TextStrokeTransparency = 0
+    keybindSubLabel.TextTransparency = 0
+    keybindSubLabel.TextStrokeTransparency = 0
+    keybindPromptFrame.Position = UDim2.new(0.5, -190, 0, -40)
+    task.spawn(function()
+        for i = 0, 10 do
+            local t = i / 10
+            local y = -40 + (50 * t)
+            if keybindPromptFrame then
+                keybindPromptFrame.Position = UDim2.new(0.5, -190, 0, y)
+            end
+            task.wait(0.03)
+        end
+    end)
+end
+local function setKeybindMode(enabled)
+    if keybindModeEnabled == enabled then return end
+    keybindModeEnabled = enabled
+    keybindTargetButton = nil
+    if enabled then
+        showKeybindPrompt()
+    else
+        fadeOutKeybindPrompt()
+    end
+end
+keybindInputConnection = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if input.UserInputType ~= Enum.UserInputType.Keyboard then
+        return
+    end
+    local keyCode = input.KeyCode
+    if keyCode == Enum.KeyCode.Unknown then
+        return
+    end
+    -- While in keybind setup mode, always capture the key and do NOT
+    -- trigger any existing hotkeys.
+    if keybindModeEnabled then
+        if keybindTargetButton then
+            setButtonKeybind(keybindTargetButton, keyCode)
+            setKeybindMode(false)
+        end
+        return
+    end
+    -- Outside of keybind mode, ignore inputs Roblox already processed
+    -- (e.g. chat) to avoid conflicts.
+    if gameProcessed then return end
+    for button, boundKey in pairs(buttonKeybinds) do
+        if boundKey == keyCode then
+            -- Extra safety: only trigger if this button still has
+            -- a key stored in the config. If the keybind was reset
+            -- (removed from savedConfig.keybinds), ignore this.
+            local isStillBound = true
+            if savedConfig and savedConfig.keybinds then
+                local stored = savedConfig.keybinds[button.Name]
+                if stored == nil then
+                    isStillBound = false
+                end
+            end
+            if isStillBound then
+                local action = buttonActions[button]
+                if action then
+                    withCooldown("keybind_" .. tostring(button), function()
+                        action()
+                    end, 0.15)
+                end
+            end
+        end
+    end
+end)
+local noAnimationsEnabled = false
+local noAnimJoints = {}
+local noAnimJointConnection
+local rawrButton = Instance.new("TextButton")
+rawrButton.Name = "NoAnimationsButton"
+rawrButton.Size = UDim2.new(0, 180, 0, 32)
+rawrButton.Position = UDim2.new(0, 10, 0, 10)
+rawrButton.BackgroundColor3 = currentThemeColor
+rawrButton.Text = "No animations"
+rawrButton.Font = Enum.Font.GothamBold
+rawrButton.TextSize = 14
+rawrButton.TextColor3 = Color3.new(1, 1, 1)
+rawrButton.TextXAlignment = Enum.TextXAlignment.Center
+rawrButton.Parent = mainPage
+attachIndicatorLabel(rawrButton)
+local function updateNoAnimationsText()
+	wrapText(rawrButton, noAnimationsEnabled, "No animations")
+	setButtonState(rawrButton, noAnimationsEnabled)
+end
+local function setCharacterAnimationsEnabled(char, enabled)
+    if not char then return end
+    local animate = char:FindFirstChild("Animate")
+    if animate then
+        animate.Disabled = not enabled
+    end
+    local humanoid = char:FindFirstChildOfClass("Humanoid")
+    if humanoid then
+        local animator = humanoid:FindFirstChildOfClass("Animator")
+        if animator then
+            for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+                if enabled then
+                    track:Play()
+                else
+                    track:Stop()
+                end
+            end
+        end
+    end
+end
+local function cacheNoAnimJoints(char)
+    table.clear(noAnimJoints)
+    if not char then return end
+    for _, inst in iplocal Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local ProximityPromptService = game:GetService("ProximityPromptService")
+local VirtualUser = game:GetService("VirtualUser")
+local StarterGui = game:GetService("StarterGui")
+local HttpService = game:GetService("HttpService")
+local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local player = Players.LocalPlayer
+local buttonCooldowns = {}
+local function withCooldown(key, handler, delay)
+    local now = tick()
+    delay = delay or 0.25
+    if buttonCooldowns[key] and now - buttonCooldowns[key] < delay then
+        return
+    end
+    buttonCooldowns[key] = now
+    if type(handler) == "function" then
+        handler()
+    end
+end
+local function applySavedKeybindToButton(button)
+    if not button or not button.Name then return end
+    if not savedConfig or not savedConfig.keybinds then return end
+    local stored = savedConfig.keybinds[button.Name]
+    if type(stored) ~= "string" then return end
+    local keyCode = Enum.KeyCode[stored]
+    if keyCode then
+        setButtonKeybind(button, keyCode)
+    end
+end
+local ACTIVE_COLOR = Color3.fromRGB(0, 150, 0)
+local CHECKMARK = "✅"
+local character = player.Character or player.CharacterAdded:Wait()
+local themes = {
+    Black = Color3.fromRGB(0, 0, 0),
+    Blue = Color3.fromRGB(0, 170, 255),
+    Red = Color3.fromRGB(255, 70, 70),
+    Green = Color3.fromRGB(70, 255, 140),
+    Purple = Color3.fromRGB(180, 70, 255)
+}
+local currentThemeName = "Black"
+local currentThemeColor = themes[currentThemeName]
+local CONFIG_FILE = "Vexuhub_" .. player.Name .. "_config.json"
+local canUseFS = typeof(isfile) == "function" and typeof(readfile) == "function" and typeof(writefile) == "function"
+savedConfig = {
+    theme = currentThemeName,
+    keybinds = {}
+}
+local function loadConfig()
+    if not canUseFS then return end
+    if not isfile(CONFIG_FILE) then return end
+    local ok, data = pcall(readfile, CONFIG_FILE)
+    if not ok or not data or data == "" then return end
+    local okDecode, decoded = pcall(function()
+        return HttpService:JSONDecode(data)
+    end)
+    if not okDecode or type(decoded) ~= "table" then return end
+    if type(decoded.theme) == "string" and themes[decoded.theme] then
+        currentThemeName = decoded.theme
+        currentThemeColor = themes[currentThemeName]
+        savedConfig.theme = currentThemeName
+    end
+    if type(decoded.keybinds) == "table" then
+        savedConfig.keybinds = decoded.keybinds
+    end
+end
+local function saveConfig()
+    if not canUseFS then return end
+    savedConfig.theme = currentThemeName
+    local okEncode, encoded = pcall(function()
+        return HttpService:JSONEncode(savedConfig)
+    end)
+    if not okEncode then return end
+    pcall(writefile, CONFIG_FILE, encoded)
+end
+loadConfig()
+local function applyTheme(elements, color)
+    for _, obj in ipairs(elements) do
+        if obj:IsA("Frame") or obj:IsA("TextButton") or obj:IsA("TextLabel") then
+            if obj.Name ~= "Background" then
+                obj.BackgroundColor3 = color
+            end
+        end
+        if obj:IsA("TextButton") or obj:IsA("TextLabel") then
+            obj.TextColor3 = Color3.new(1, 1, 1)
+        end
+    end
+end
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "VexuhubUI"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = player:WaitForChild("PlayerGui")
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 400, 0, 260)
+mainFrame.Position = UDim2.new(0.5, -200, 0.5, -130)
+mainFrame.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.Parent = screenGui
+local topBar = Instance.new("Frame")
+topBar.Name = "TopBar"
+topBar.Size = UDim2.new(1, 0, 0, 30)
+topBar.Position = UDim2.new(0, 0, 0, 0)
+topBar.BackgroundColor3 = currentThemeColor
+topBar.BorderSizePixel = 0
+topBar.Parent = mainFrame
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Name = "TitleLabel"
+titleLabel.Size = UDim2.new(0, 120, 1, 0)
+titleLabel.Position = UDim2.new(0, 8, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "XENT v0.1"
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextSize = 18
+titleLabel.TextColor3 = Color3.new(1, 1, 1)
+titleLabel.Parent = topBar
+local exitButton = Instance.new("TextButton")
+exitButton.Name = "ExitButton"
+exitButton.Size = UDim2.new(0, 40, 0, 24)
+exitButton.Position = UDim2.new(1, -46, 0.5, -12)
+exitButton.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+exitButton.Text = "X"
+exitButton.Font = Enum.Font.GothamBold
+exitButton.TextSize = 18
+exitButton.TextColor3 = Color3.new(1, 1, 1)
+exitButton.Parent = topBar
+local minimizeButton = Instance.new("TextButton")
+minimizeButton.Name = "MinimizeButton"
+minimizeButton.Size = UDim2.new(0, 34, 0, 24)
+minimizeButton.Position = UDim2.new(1, -84, 0.5, -12)
+minimizeButton.BackgroundColor3 = currentThemeColor
+minimizeButton.Text = "-"
+minimizeButton.Font = Enum.Font.GothamBold
+minimizeButton.TextSize = 18
+minimizeButton.TextColor3 = Color3.new(1, 1, 1)
+minimizeButton.Parent = topBar
+local tabBar = Instance.new("Frame")
+tabBar.Name = "TabBar"
+tabBar.Size = UDim2.new(1, 0, 0, 28)
+tabBar.Position = UDim2.new(0, 0, 0, 30)
+tabBar.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+tabBar.BorderSizePixel = 0
+tabBar.Parent = mainFrame
+local function createTabButton(name, order)
+    local btn = Instance.new("TextButton")
+    btn.Name = name .. "Tab"
+    btn.Size = UDim2.new(0, 90, 1, 0)
+    btn.Position = UDim2.new(0, 8 + (order - 1) * 94, 0, 0)
+    btn.BackgroundColor3 = currentThemeColor
+    btn.Text = name
+    btn.Font = Enum.Font.GothamSemibold
+    btn.TextSize = 14
+    btn.TextColor3 = Color3.new(1, 1, 1)
+    btn.Parent = tabBar
+    return btn
+end
+local mainTabButton = createTabButton("Main", 1)
+local miscTabButton = createTabButton("Misc", 2)
+local settingsTabButton = createTabButton("Settings", 3)
+local pagesFrame = Instance.new("Frame")
+pagesFrame.Name = "PagesFrame"
+pagesFrame.Size = UDim2.new(1, -20, 1, -68)
+pagesFrame.Position = UDim2.new(0, 10, 0, 60)
+pagesFrame.BackgroundColor3 = Color3.fromRGB(5, 5, 5)
+pagesFrame.BorderSizePixel = 0
+pagesFrame.Parent = mainFrame
+local function createPage(name)
+    local page = Instance.new("Frame")
+    page.Name = name .. "Page"
+    page.Size = UDim2.new(1, 0, 1, 0)
+    page.Position = UDim2.new(0, 0, 0, 0)
+    page.BackgroundTransparency = 1
+    page.Visible = false
+    page.Parent = pagesFrame
+    return page
+end
+local mainPage = createPage("Main")
+local miscPage = createPage("Misc")
+local settingsPage = createPage("Settings")
+local restoreButton = Instance.new("TextButton")
+restoreButton.Name = "RestoreButton"
+restoreButton.Size = UDim2.new(0, 44, 0, 44)
+restoreButton.Position = UDim2.new(0, 10, 0, 10)
+restoreButton.BackgroundColor3 = currentThemeColor
+restoreButton.Text = "X"
+restoreButton.Font = Enum.Font.GothamBold
+restoreButton.TextSize = 20
+restoreButton.TextColor3 = Color3.new(1, 1, 1)
+restoreButton.Visible = false
+restoreButton.Parent = screenGui
+local restoreDragging = false
+local restoreDragStart
+local restoreStartPos
+local restoreWasDragged = false
+restoreButton.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        restoreDragging = true
+        restoreWasDragged = false
+        restoreDragStart = input.Position
+        restoreStartPos = restoreButton.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                restoreDragging = false
+                -- if the button was dragged, also reopen the hub when the drag ends
+                if restoreWasDragged then
+                    showHub()
+                end
+            end
+        end)
+    end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement then
+        if restoreDragging then
+            local delta = input.Position - restoreDragStart
+            -- consider it a drag once we've moved a little bit
+            if math.abs(delta.X) > 2 or math.abs(delta.Y) > 2 then
+                restoreWasDragged = true
+            end
+            restoreButton.Position = UDim2.new(
+                restoreStartPos.X.Scale,
+                restoreStartPos.X.Offset + delta.X,
+                restoreStartPos.Y.Scale,
+                restoreStartPos.Y.Offset + delta.Y
+            )
+        end
+    end
+end)
+local function hideHub()
+    mainFrame.Visible = false
+    restoreButton.Visible = true
+end
+local function showHub()
+    mainFrame.Visible = true
+    restoreButton.Visible = false
+end
+minimizeButton.MouseButton1Click:Connect(hideHub)
+restoreButton.MouseButton1Click:Connect(showHub)
+local function showPage(pageName)
+    mainPage.Visible = (pageName == "Main")
+    miscPage.Visible = (pageName == "Misc")
+    settingsPage.Visible = (pageName == "Settings")
+end
+mainTabButton.MouseButton1Click:Connect(function()
+    showPage("Main")
+end)
+miscTabButton.MouseButton1Click:Connect(function()
+    showPage("Misc")
+end)
+settingsTabButton.MouseButton1Click:Connect(function()
+    showPage("Settings")
+end)
+showPage("Main")
+local toggleIndicators = {} -- now stores per-button keybind TextBoxes
+local buttonKeybinds = {}
+local buttonClickHistory = {}
+local buttonUpdateFunctions = {}
+local buttonActions = {}
+local function setButtonState(button, isActive)
+    button.BackgroundColor3 = isActive and Color3.fromRGB(0, 255, 0) or currentThemeColor
+end
+local function refreshButtonLabel(button)
+    local updater = buttonUpdateFunctions[button]
+    if updater then
+        updater()
+    end
+end
+function setButtonKeybind(button, keyCode)
+    buttonKeybinds[button] = keyCode
+    if button and button.Name and savedConfig and savedConfig.keybinds then
+        local key = button.Name
+        if keyCode then
+            local name = keyCode.Name or tostring(keyCode)
+            savedConfig.keybinds[key] = name
+        else
+            savedConfig.keybinds[key] = nil
+        end
+        saveConfig()
+    end
+    -- keep the TextBox in sync with the stored keybind
+    local keyBox = toggleIndicators[button]
+    if keyBox and keyBox:IsA("TextBox") then
+        if keyCode then
+            keyBox.Text = keyCode.Name or tostring(keyCode)
+        else
+            keyBox.Text = ""
+        end
+    end
+    refreshButtonLabel(button)
+end
+local function recordButtonClick(button)
+    local now = tick()
+    local history = buttonClickHistory[button]
+    if not history then
+        history = {}
+        buttonClickHistory[button] = history
+    end
+    table.insert(history, now)
+    if #history > 3 then
+        table.remove(history, 1)
+    end
+    if #history == 3 and (history[3] - history[1]) <= 2.5 then
+        buttonClickHistory[button] = {}
+        setButtonKeybind(button, nil)
+        if keybindTargetButton == button then
+            keybindTargetButton = nil
+        end
+    end
+end
+local function attachIndicatorLabel(button)
+    -- now creates a small TextBox on each button for keybind input
+    if isMobile then return end
+    if toggleIndicators[button] then return end
+    local box = Instance.new("TextBox")
+    box.Name = "KeyBox"
+    box.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+    box.BackgroundTransparency = 0.3
+    -- small square on the far left edge of the button
+    box.Size = UDim2.new(0, 18, 0, 18)
+    box.Position = UDim2.new(0, 4, 0.5, -9)
+    box.Font = button.Font
+    box.TextSize = button.TextSize
+    box.TextColor3 = button.TextColor3
+    box.ClearTextOnFocus = false
+    box.TextXAlignment = Enum.TextXAlignment.Center
+    box.TextYAlignment = Enum.TextYAlignment.Center
+    box.Text = ""
+    box.Parent = button
+    -- double-click the box quickly to reset the keybind
+    local lastClick = 0
+    box.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            local now = tick()
+            if now - lastClick <= 0.35 then
+                lastClick = 0
+                box.Text = ""
+                setButtonKeybind(button, nil)
+            else
+                lastClick = now
+            end
+        end
+    end)
+    box.FocusLost:Connect(function()
+        local text = box.Text or ""
+        -- use only the first word and only letters (no numbers/symbols)
+        local word = string.match(text, "^%s*([A-Za-z]+)%s*") or ""
+        if word == "" then
+            setButtonKeybind(button, nil)
+            return
+        end
+        -- For single-letter keys (e.g. "f") use upper-case so it matches
+        -- Enum.KeyCode.F. For multi-letter names (e.g. "LeftShift") keep
+        -- the original casing so Enum.KeyCode lookup works.
+        local lookup
+        if #word == 1 then
+            lookup = string.upper(word)
+        else
+            lookup = word
+        end
+        local keyCode = Enum.KeyCode[lookup]
+        if keyCode then
+            setButtonKeybind(button, keyCode)
+        else
+            -- invalid name, clear
+            setButtonKeybind(button, nil)
+        end
+    end)
+    toggleIndicators[button] = box
+end
+local function wrapText(button, active, text)
+    -- no more [] prefix; just set the main label text
+    button.Text = text
+end
+local keybindModeEnabled = false
+local keybindTargetButton
+local keybindPromptFrame
+local keybindMainLabel
+local keybindSubLabel
+local keybindInputConnection
+local function ensureKeybindPrompt()
+    if keybindPromptFrame then return end
+    keybindPromptFrame = Instance.new("Frame")
+    keybindPromptFrame.Name = "KeybindPrompt"
+    keybindPromptFrame.Size = UDim2.new(0, 380, 0, 40)
+    keybindPromptFrame.Position = UDim2.new(0.5, -190, 0, -40)
+    keybindPromptFrame.BackgroundTransparency = 1
+    keybindPromptFrame.Parent = screenGui
+    keybindMainLabel = Instance.new("TextLabel")
+    keybindMainLabel.BackgroundTransparency = 1
+    keybindMainLabel.Size = UDim2.new(1, 0, 0, 20)
+    keybindMainLabel.Position = UDim2.new(0, 0, 0, 0)
+    keybindMainLabel.Font = Enum.Font.GothamSemibold
+    keybindMainLabel.TextSize = 16
+    keybindMainLabel.TextColor3 = Color3.new(1, 1, 1)
+    keybindMainLabel.TextStrokeColor3 = Color3.new(0, 0, 0)
+    keybindMainLabel.TextStrokeTransparency = 0
+    keybindMainLabel.Text = "click a button and press a word on your keyboard."
+    keybindMainLabel.TextXAlignment = Enum.TextXAlignment.Center
+    keybindMainLabel.TextYAlignment = Enum.TextYAlignment.Center
+    keybindMainLabel.Parent = keybindPromptFrame
+    keybindSubLabel = Instance.new("TextLabel")
+    keybindSubLabel.BackgroundTransparency = 1
+    keybindSubLabel.Size = UDim2.new(1, 0, 0, 18)
+    keybindSubLabel.Position = UDim2.new(0, 0, 0, 20)
+    keybindSubLabel.Font = Enum.Font.Gotham
+    keybindSubLabel.TextSize = 14
+    keybindSubLabel.TextColor3 = Color3.new(1, 1, 1)
+    keybindSubLabel.TextStrokeColor3 = Color3.new(0, 0, 0)
+    keybindSubLabel.TextStrokeTransparency = 0
+    keybindSubLabel.Text = "click the same button 3 times to reset it"
+    keybindSubLabel.TextXAlignment = Enum.TextXAlignment.Center
+    keybindSubLabel.TextYAlignment = Enum.TextYAlignment.Center
+    keybindSubLabel.Parent = keybindPromptFrame
+    keybindPromptFrame.Visible = false
+end
+local function fadeOutKeybindPrompt()
+    if not keybindPromptFrame or not keybindPromptFrame.Visible then return end
+    task.spawn(function()
+        for i = 0, 10 do
+            local t = i / 10
+            if keybindMainLabel then
+                keybindMainLabel.TextTransparency = t
+                keybindMainLabel.TextStrokeTransparency = t
+            end
+            if keybindSubLabel then
+                keybindSubLabel.TextTransparency = t
+                keybindSubLabel.TextStrokeTransparency = t
+            end
+            task.wait(0.03)
+        end
+        if keybindPromptFrame then
+            keybindPromptFrame.Visible = false
+        end
+    end)
+end
+local function showKeybindPrompt()
+    ensureKeybindPrompt()
+    keybindPromptFrame.Visible = true
+    keybindMainLabel.TextTransparency = 0
+    keybindMainLabel.TextStrokeTransparency = 0
+    keybindSubLabel.TextTransparency = 0
+    keybindSubLabel.TextStrokeTransparency = 0
+    keybindPromptFrame.Position = UDim2.new(0.5, -190, 0, -40)
+    task.spawn(function()
+        for i = 0, 10 do
+            local t = i / 10
+            local y = -40 + (50 * t)
+            if keybindPromptFrame then
+                keybindPromptFrame.Position = UDim2.new(0.5, -190, 0, y)
+            end
+            task.wait(0.03)
+        end
+    end)
+end
+local function setKeybindMode(enabled)
+    if keybindModeEnabled == enabled then return end
+    keybindModeEnabled = enabled
+    keybindTargetButton = nil
+    if enabled then
+        showKeybindPrompt()
+    else
+        fadeOutKeybindPrompt()
+    end
+end
+keybindInputConnection = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if input.UserInputType ~= Enum.UserInputType.Keyboard then
+        return
+    end
+    local keyCode = input.KeyCode
+    if keyCode == Enum.KeyCode.Unknown then
+        return
+    end
+    -- While in keybind setup mode, always capture the key and do NOT
+    -- trigger any existing hotkeys.
+    if keybindModeEnabled then
+        if keybindTargetButton then
+            setButtonKeybind(keybindTargetButton, keyCode)
+            setKeybindMode(false)
+        end
+        return
+    end
+    -- Outside of keybind mode, ignore inputs Roblox already processed
+    -- (e.g. chat) to avoid conflicts.
+    if gameProcessed then return end
+    for button, boundKey in pairs(buttonKeybinds) do
+        if boundKey == keyCode then
+            -- Extra safety: only trigger if this button still has
+            -- a key stored in the config. If the keybind was reset
+            -- (removed from savedConfig.keybinds), ignore this.
+            local isStillBound = true
+            if savedConfig and savedConfig.keybinds then
+                local stored = savedConfig.keybinds[button.Name]
+                if stored == nil then
+                    isStillBound = false
+                end
+            end
+            if isStillBound then
+                local action = buttonActions[button]
+                if action then
+                    withCooldown("keybind_" .. tostring(button), function()
+                        action()
+                    end, 0.15)
+                end
+            end
+        end
+    end
+end)
+local noAnimationsEnabled = false
+local noAnimJoints = {}
+local noAnimJointConnection
+local rawrButton = Instance.new("TextButton")
+rawrButton.Name = "NoAnimationsButton"
+rawrButton.Size = UDim2.new(0, 180, 0, 32)
+rawrButton.Position = UDim2.new(0, 10, 0, 10)
+rawrButton.BackgroundColor3 = currentThemeColor
+rawrButton.Text = "No animations"
+rawrButton.Font = Enum.Font.GothamBold
+rawrButton.TextSize = 14
+rawrButton.TextColor3 = Color3.new(1, 1, 1)
+rawrButton.TextXAlignment = Enum.TextXAlignment.Center
+rawrButton.Parent = mainPage
+attachIndicatorLabel(rawrButton)
+local function updateNoAnimationsText()
+	wrapText(rawrButton, noAnimationsEnabled, "No animations")
+	setButtonState(rawrButton, noAnimationsEnabled)
+end
+local function setCharacterAnimationsEnabled(char, enabled)
+    if not char then return end
+    local animate = char:FindFirstChild("Animate")
+    if animate then
+        animate.Disabled = not enabled
+    end
+    local humanoid = char:FindFirstChildOfClass("Humanoid")
+    if humanoid then
+        local animator = humanoid:FindFirstChildOfClass("Animator")
+        if animator then
+            for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+                if enabled then
+                    track:Play()
+                else
+                    track:Stop()
+                end
+            end
+        end
+    end
+end
+local function cacheNoAnimJoints(char)
+    table.clear(noAnimJoints)
+    if not char then return end
+    for _, inst in
