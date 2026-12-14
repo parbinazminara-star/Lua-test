@@ -1,0 +1,515 @@
+--[[
+    Raven Hub - Chill Dark/Red/Cyber Theme
+    Optimized for readability with balanced contrast
+]]
+
+local Services = {
+    Players = game:GetService("Players"),
+    RunService = game:GetService("RunService"),
+    UIS = game:GetService("UserInputService"),
+    TweenService = game:GetService("TweenService"),
+    HttpService = game:GetService("HttpService"),
+    Lighting = game:GetService("Lighting"),
+    Stats = game:GetService("Stats"),
+    NetworkClient = game:GetService("NetworkClient"),
+    ReplicatedStorage = game:GetService("ReplicatedStorage"),
+}
+
+local Players = Services.Players
+local RunService = Services.RunService
+local UIS = Services.UIS
+local TweenService = Services.TweenService
+local HttpService = Services.HttpService
+local Lighting = Services.Lighting
+local Stats = Services.Stats
+local NetworkClient = Services.NetworkClient
+local ReplicatedStorage = Services.ReplicatedStorage
+local LP = Players.LocalPlayer
+local PlayerGui = LP:WaitForChild("PlayerGui")
+
+-- Sauvegarde des paramètres d'éclairage originaux
+local OriginalLighting = {
+    Technology = Lighting.Technology,
+    Brightness = Lighting.Brightness,
+    ClockTime = Lighting.ClockTime,
+    ExposureCompensation = Lighting.ExposureCompensation,
+    Ambient = Lighting.Ambient,
+    OutdoorAmbient = Lighting.OutdoorAmbient,
+    ColorShift_Top = Lighting.ColorShift_Top,
+    ColorShift_Bottom = Lighting.ColorShift_Bottom,
+    FogEnd = Lighting.FogEnd,
+    FogStart = Lighting.FogStart,
+    GlobalShadows = Lighting.GlobalShadows,
+}
+
+local function makeDraggable(guiObject)
+    local dragging = false
+    local dragStartPos = nil
+    local startGuiPos = nil
+    local dragInput = nil
+    local function onInputBegan(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStartPos = input.Position
+            startGuiPos = guiObject.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then dragging = false end
+            end)
+        end
+    end
+    local function onInputChanged(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            dragInput = input
+        end
+    end
+    guiObject.InputBegan:Connect(onInputBegan)
+    guiObject.InputChanged:Connect(onInputChanged)
+    UIS.InputChanged:Connect(function(input)
+        if input == dragInput and dragging then
+            local delta = input.Position - dragStartPos
+            guiObject.Position = UDim2.new(
+                startGuiPos.X.Scale, startGuiPos.X.Offset + delta.X,
+                startGuiPos.Y.Scale, startGuiPos.Y.Offset + delta.Y
+            )
+        end
+    end)
+end
+
+local Packages = ReplicatedStorage:WaitForChild("Packages")
+local Datas = ReplicatedStorage:WaitForChild("Datas")
+local Synchronizer = require(Packages:WaitForChild("Synchronizer"))
+local AnimalsData = require(Datas:WaitForChild("Animals"))
+
+-- Configuration du Speed Bypass
+local SpeedBypassConfig = {
+    Keybind = "V",
+    Power = 90000,
+    Version = "V1",
+    LaggerKeybind = "L",
+    LaggerVersion = "V1",
+}
+
+local State = {
+    normalSpeed = 59, carrySpeed = 29,
+    laggerModeEnabled = false, 
+    laggerSpeed = 30,
+    speedToggled = false, circleEnabled = false,
+    infJumpEnabled = false, antiRagdollEnabled = false, fpsBoostEnabled = false,
+    medusaCounterEnabled = false,
+    skyMode = 0,  -- 0=Off, 1=Cyber, 2=Sakura, 3=Dark, 4=Galaxy, 5=Red, 6=SkyGround
+    stretchResEnabled = false,
+    guiVisible = true, isStealing = false, stealStartTime = nil,
+    lastStealTick = 0, medusaLastUsed = 0, medusaDebounce = false,
+    dropBrainrotActive = false, tpInProgress = false, tpUpDebounce = false,
+    lastMoveDir = Vector3.new(0,0,0), animEnabled = false,
+    floatingBtnsVisible = true,
+    bypassGuiVisible = true,
+    instaResetKey = "B",
+    fov = 70,
+    backgroundEnabled = false,
+    backgroundIndex = 0,
+    zombieModeEnabled = false,
+    doubleJumpTpEnabled = false,
+}
+
+local Keys = {
+    circle       = Enum.KeyCode.E,
+    speed        = Enum.KeyCode.Q,
+    guiHide      = Enum.KeyCode.RightControl,
+    dropBrainrot = Enum.KeyCode.H,
+    tpDown       = Enum.KeyCode.T,
+    laggerToggle = Enum.KeyCode.R,
+    instaReset   = Enum.KeyCode.B,
+    doubleJumpTp = Enum.KeyCode.G,
+}
+
+local CONFIG = {
+    AUTO_STEAL_ENABLED = false,
+    HOLD_MIN = 1.3, HOLD_MAX = 3, ENTRY_DELAY = 0.3,
+    COOLDOWN = 0.05, STEAL_RANGE = 100, PRIME_RANGE = 80,
+}
+
+local StealState = {
+    active = false, startTime = 0, phase = "idle",
+    label = "", lastResult = "", lastResultTime = 0,
+    totalSteals = 0, failedSteals = 0,
+}
+
+local Cache = { allAnimals = {}, PromptMemory = {}, InternalSteal = {} }
+local stealConnection = nil
+
+local BarRefs = { gui = nil, fill = nil, label = nil, percent = nil, radius = nil }
+local FloatingBtnsRefs = { carry = nil, lagger = nil, autoBat = nil }
+
+local GuiToggleSetters = {}
+
+local CONFIG_FILE = "CyberConfig.json"
+local autoSaveScheduled = false
+local function scheduleAutoSave()
+    if autoSaveScheduled then return end
+    autoSaveScheduled = true
+    task.delay(0.3, function()
+        autoSaveScheduled = false
+        local cfg = {
+            normalSpeed=State.normalSpeed, carrySpeed=State.carrySpeed,
+            laggerSpeed=State.laggerSpeed,
+            laggerModeEnabled=State.laggerModeEnabled,
+            autoGrabEnabled=CONFIG.AUTO_STEAL_ENABLED,
+            infJump=State.infJumpEnabled, antiRagdoll=State.antiRagdollEnabled,
+            fpsBoost=State.fpsBoostEnabled, medusaCounter=State.medusaCounterEnabled,
+            animEnabled=State.animEnabled,
+            skyMode=State.skyMode,
+            stretchResEnabled=State.stretchResEnabled,
+            floatingBtnsVisible=State.floatingBtnsVisible,
+            bypassGuiVisible=State.bypassGuiVisible,
+            primeRange=CONFIG.PRIME_RANGE,
+            circleKey=Keys.circle.Name, speedKey=Keys.speed.Name,
+            guiHideKey=Keys.guiHide.Name, dropBrainrotKey=Keys.dropBrainrot.Name,
+            tpDownKey=Keys.tpDown.Name, laggerToggleKey=Keys.laggerToggle.Name,
+            instaResetKey=State.instaResetKey,
+            fov=State.fov,
+            backgroundEnabled=State.backgroundEnabled,
+            backgroundIndex=State.backgroundIndex,
+            zombieModeEnabled=State.zombieModeEnabled,
+            doubleJumpTpEnabled=State.doubleJumpTpEnabled,
+            doubleJumpTpKey=Keys.doubleJumpTp.Name,
+            bypassKey = SpeedBypassConfig.Keybind,
+            bypassPower = SpeedBypassConfig.Power,
+            bypassVersion = SpeedBypassConfig.Version,
+            bypassLaggerKey = SpeedBypassConfig.LaggerKeybind,
+            bypassLaggerVersion = SpeedBypassConfig.LaggerVersion,
+        }
+        pcall(function() if writefile then writefile(CONFIG_FILE, HttpService:JSONEncode(cfg)) end end)
+    end)
+end
+
+do
+    local hasFile = false
+    pcall(function() hasFile = isfile and isfile(CONFIG_FILE) end)
+    if hasFile then
+        local ok, cfg = pcall(function() return HttpService:JSONDecode(readfile(CONFIG_FILE)) end)
+        if ok and cfg then
+            if type(cfg.normalSpeed)=="number" then State.normalSpeed=cfg.normalSpeed end
+            if type(cfg.carrySpeed)=="number" then State.carrySpeed=cfg.carrySpeed end
+            if type(cfg.laggerSpeed)=="number" then State.laggerSpeed=cfg.laggerSpeed end
+            if type(cfg.laggerModeEnabled)=="boolean" then State.laggerModeEnabled=cfg.laggerModeEnabled end
+            if type(cfg.infJump)=="boolean" then State.infJumpEnabled=cfg.infJump end
+            if type(cfg.antiRagdoll)=="boolean" then State.antiRagdollEnabled=cfg.antiRagdoll end
+            if type(cfg.fpsBoost)=="boolean" then State.fpsBoostEnabled=cfg.fpsBoost end
+            if type(cfg.medusaCounter)=="boolean" then State.medusaCounterEnabled=cfg.medusaCounter end
+            if type(cfg.animEnabled)=="boolean" then State.animEnabled=cfg.animEnabled end
+            if type(cfg.skyMode)=="number" then State.skyMode=cfg.skyMode end
+            if type(cfg.stretchResEnabled)=="boolean" then State.stretchResEnabled=cfg.stretchResEnabled end
+            if type(cfg.floatingBtnsVisible)=="boolean" then State.floatingBtnsVisible=cfg.floatingBtnsVisible end
+            if type(cfg.bypassGuiVisible)=="boolean" then State.bypassGuiVisible=cfg.bypassGuiVisible end
+            if type(cfg.primeRange)=="number" then CONFIG.PRIME_RANGE=math.clamp(cfg.primeRange,5,300) end
+            if type(cfg.autoGrabEnabled)=="boolean" then CONFIG.AUTO_STEAL_ENABLED=cfg.autoGrabEnabled end
+            if type(cfg.circleKey)=="string" and Enum.KeyCode[cfg.circleKey] then Keys.circle=Enum.KeyCode[cfg.circleKey] end
+            if type(cfg.speedKey)=="string" and Enum.KeyCode[cfg.speedKey] then Keys.speed=Enum.KeyCode[cfg.speedKey] end
+            if type(cfg.guiHideKey)=="string" and Enum.KeyCode[cfg.guiHideKey] then Keys.guiHide=Enum.KeyCode[cfg.guiHideKey] end
+            if type(cfg.dropBrainrotKey)=="string" and Enum.KeyCode[cfg.dropBrainrotKey] then Keys.dropBrainrot=Enum.KeyCode[cfg.dropBrainrotKey] end
+            if type(cfg.tpDownKey)=="string" and Enum.KeyCode[cfg.tpDownKey] then Keys.tpDown=Enum.KeyCode[cfg.tpDownKey] end
+            if type(cfg.laggerToggleKey)=="string" and Enum.KeyCode[cfg.laggerToggleKey] then Keys.laggerToggle=Enum.KeyCode[cfg.laggerToggleKey] end
+            if type(cfg.instaResetKey)=="string" then 
+                State.instaResetKey=cfg.instaResetKey
+                local keyCode = Enum.KeyCode[cfg.instaResetKey]
+                if keyCode then
+                    Keys.instaReset = keyCode
+                else
+                    Keys.instaReset = Enum.KeyCode.B
+                    State.instaResetKey = "B"
+                end
+            end
+            if type(cfg.fov)=="number" then State.fov=cfg.fov end
+            if type(cfg.backgroundEnabled)=="boolean" then State.backgroundEnabled=cfg.backgroundEnabled end
+            if type(cfg.backgroundIndex)=="number" then State.backgroundIndex=cfg.backgroundIndex end
+            if type(cfg.zombieModeEnabled)=="boolean" then State.zombieModeEnabled=cfg.zombieModeEnabled end
+            if type(cfg.doubleJumpTpEnabled)=="boolean" then State.doubleJumpTpEnabled=cfg.doubleJumpTpEnabled end
+            if type(cfg.doubleJumpTpKey)=="string" and Enum.KeyCode[cfg.doubleJumpTpKey] then Keys.doubleJumpTp=Enum.KeyCode[cfg.doubleJumpTpKey] end
+            if type(cfg.bypassKey)=="string" then SpeedBypassConfig.Keybind = cfg.bypassKey end
+            if type(cfg.bypassPower)=="number" then SpeedBypassConfig.Power = cfg.bypassPower end
+            if type(cfg.bypassVersion)=="string" then SpeedBypassConfig.Version = cfg.bypassVersion end
+            if type(cfg.bypassLaggerKey)=="string" then SpeedBypassConfig.LaggerKeybind = cfg.bypassLaggerKey end
+            if type(cfg.bypassLaggerVersion)=="string" then SpeedBypassConfig.LaggerVersion = cfg.bypassLaggerVersion end
+        end
+    end
+end
+
+local function getCurrentSpeed()
+    local isLaggerMode = State.laggerModeEnabled
+    local isCarryMode = State.speedToggled
+    
+    if isLaggerMode then
+        return State.laggerSpeed
+    end
+    
+    if isCarryMode then
+        return State.carrySpeed
+    else
+        return State.normalSpeed
+    end
+end
+
+local function toggleLaggerMode()
+    State.laggerModeEnabled = not State.laggerModeEnabled
+    if State.laggerModeEnabled then
+        State.speedToggled = false
+    end
+    scheduleAutoSave()
+    updateFloatingButtons()
+    if GuiToggleSetters["laggerToggle"] then 
+        GuiToggleSetters["laggerToggle"](State.laggerModeEnabled) 
+    end
+end
+
+local FloatingBtnGuis = {}
+local function applyFloatingBtnsVisibility(visible)
+    State.floatingBtnsVisible = visible
+    for _, sg in ipairs(FloatingBtnGuis) do if sg and sg.Parent then sg.Enabled = visible end end
+    scheduleAutoSave()
+end
+
+local function updateFloatingButtons()
+    if FloatingBtnsRefs.carry then
+        FloatingBtnsRefs.carry.Text = "Carry: "..(State.speedToggled and "ON" or "OFF")
+        FloatingBtnsRefs.carry.BackgroundColor3 = State.speedToggled and Color3.fromRGB(140,0,140) or Color3.fromRGB(18,12,20)
+        FloatingBtnsRefs.carry.BackgroundTransparency = State.speedToggled and 0.3 or 0.15
+    end
+    if FloatingBtnsRefs.lagger then
+        local text = State.laggerModeEnabled and "Lagger: ON" or "Lagger: OFF"
+        FloatingBtnsRefs.lagger.Text = text
+        FloatingBtnsRefs.lagger.BackgroundColor3 = State.laggerModeEnabled and Color3.fromRGB(140,0,140) or Color3.fromRGB(18,12,20)
+        FloatingBtnsRefs.lagger.BackgroundTransparency = State.laggerModeEnabled and 0.3 or 0.15
+    end
+    if FloatingBtnsRefs.autoBat then
+        FloatingBtnsRefs.autoBat.Text = "Auto Bat: "..(State.circleEnabled and "ON" or "OFF")
+        FloatingBtnsRefs.autoBat.BackgroundColor3 = State.circleEnabled and Color3.fromRGB(140,0,140) or Color3.fromRGB(18,12,20)
+        FloatingBtnsRefs.autoBat.BackgroundTransparency = State.circleEnabled and 0.3 or 0.15
+    end
+end
+
+local stretchConnection = nil
+local originalCFrame = nil
+
+local function applyStretchRes()
+    if stretchConnection then return end
+    local Camera = workspace.CurrentCamera
+    originalCFrame = Camera.CFrame
+    stretchConnection = RunService.RenderStepped:Connect(function()
+        if State.stretchResEnabled then
+            local Camera = workspace.CurrentCamera
+            Camera.CFrame = Camera.CFrame * CFrame.new(0, 0, 0, 1, 0, 0, 0, 0.65, 0, 0, 0, 1)
+        end
+    end)
+end
+
+local function stopStretchRes()
+    if stretchConnection then
+        stretchConnection:Disconnect()
+        stretchConnection = nil
+    end
+    local Camera = workspace.CurrentCamera
+    if originalCFrame then
+        Camera.CFrame = originalCFrame
+        originalCFrame = nil
+    end
+end
+
+local function setStretchRes(enabled)
+    State.stretchResEnabled = enabled
+    if enabled then
+        applyStretchRes()
+    else
+        stopStretchRes()
+    end
+    scheduleAutoSave()
+    if GuiToggleSetters["stretchRes"] then
+        GuiToggleSetters["stretchRes"](enabled)
+    end
+end
+
+-- ============================================
+-- FPS BOOST - FIXED VERSION
+-- ============================================
+local fpsConnection = nil
+local originalFPSQuality = nil
+
+local function applyFPSBoost()
+    -- Remove FPS cap
+    pcall(function() 
+        setfpscap(999999999) 
+    end)
+    
+    -- Disable throttle
+    pcall(function()
+        RunService:SetThrottleFpsEnabled(false)
+    end)
+    
+    -- Save original quality and set to lowest
+    pcall(function()
+        local settings = game:GetService("UserSettings")
+        local gameSettings = settings:GetService("UserGameSettings")
+        originalFPSQuality = gameSettings.GraphicsQuality
+        gameSettings:SetGraphicsQuality(1)
+    end)
+    
+    -- Disable lighting effects
+    pcall(function()
+        Lighting.GlobalShadows = false
+        Lighting.FogEnd = 9e9
+        Lighting.Brightness = 1
+        Lighting.EnvironmentDiffuseScale = 0
+        Lighting.EnvironmentSpecularScale = 0
+        
+        for _, child in pairs(Lighting:GetChildren()) do
+            if child:IsA('BloomEffect') or child:IsA('BlurEffect') or child:IsA('SunRaysEffect') then
+                child.Enabled = false
+            end
+        end
+    end)
+    
+    -- Disable particles and effects
+    pcall(function()
+        for _, descendant in pairs(workspace:GetDescendants()) do
+            if descendant:IsA('ParticleEmitter') then
+                descendant.Enabled = false
+            elseif descendant:IsA('BasePart') then
+                descendant.Material = Enum.Material.Plastic
+                descendant.Reflectance = 0
+                descendant.CastShadow = false
+            elseif descendant:IsA('Decal') then
+                descendant.Transparency = 1
+            end
+        end
+    end)
+    
+    -- Set rendering quality
+    pcall(function()
+        settings().Rendering.QualityLevel = 1
+    end)
+    
+    -- Start the FPS loop
+    if not fpsConnection then
+        fpsConnection = RunService.RenderStepped:Connect(function()
+            if State.fpsBoostEnabled then
+                pcall(function() setfpscap(999999999) end)
+            end
+        end)
+    end
+end
+
+local function disableFPSBoost()
+    -- Reset FPS cap
+    pcall(function() 
+        setfpscap(60) 
+    end)
+    
+    -- Enable throttle
+    pcall(function()
+        RunService:SetThrottleFpsEnabled(true)
+    end)
+    
+    -- Restore graphics quality
+    pcall(function()
+        local settings = game:GetService("UserSettings")
+        local gameSettings = settings:GetService("UserGameSettings")
+        if originalFPSQuality then
+            gameSettings:SetGraphicsQuality(originalFPSQuality)
+        else
+            gameSettings:SetGraphicsQuality(2)
+        end
+    end)
+    
+    -- Restore lighting
+    pcall(function()
+        Lighting.GlobalShadows = OriginalLighting.GlobalShadows
+        Lighting.FogEnd = OriginalLighting.FogEnd
+        Lighting.Brightness = OriginalLighting.Brightness
+        Lighting.EnvironmentDiffuseScale = 1
+        Lighting.EnvironmentSpecularScale = 1
+        
+        for _, child in pairs(Lighting:GetChildren()) do
+            if child:IsA('BloomEffect') or child:IsA('BlurEffect') or child:IsA('SunRaysEffect') then
+                child.Enabled = true
+            end
+        end
+    end)
+    
+    -- Stop FPS loop
+    if fpsConnection then
+        fpsConnection:Disconnect()
+        fpsConnection = nil
+    end
+end
+
+-- ============================================
+-- UI BACKGROUND IMAGES
+-- ============================================
+local BG_IMAGES = {
+    [1] = "111530810423203",
+    [2] = "121253258902365",
+    [3] = "106051123817603",
+    [4] = "84648545412824",
+    [5] = "82848490732343",
+}
+
+-- ============================================
+-- CHILL THEME SKY EFFECTS
+-- Balanced dark/red/cyber with reduced intensity
+-- ============================================
+
+-- SAVE ORIGINAL SKY SETTINGS
+local originalSky = {
+    Sky = nil,
+    Bloom = nil,
+    ColorCorrection = nil,
+    Atmosphere = nil,
+}
+
+local function saveOriginalSkyObjects()
+    for _, v in ipairs(Lighting:GetChildren()) do
+        if v:IsA("Sky") then originalSky.Sky = v end
+        if v:IsA("BloomEffect") then originalSky.Bloom = v end
+        if v:IsA("ColorCorrectionEffect") then originalSky.ColorCorrection = v end
+        if v:IsA("Atmosphere") then originalSky.Atmosphere = v end
+    end
+end
+
+local function clearSkyEffects()
+    for _, v in ipairs(Lighting:GetChildren()) do
+        if v:IsA("Sky") or v:IsA("BloomEffect") or v:IsA("ColorCorrectionEffect") or v:IsA("Atmosphere") or v:IsA("SunRaysEffect") then
+            if v ~= originalSky.Sky and v ~= originalSky.Bloom and v ~= originalSky.ColorCorrection and v ~= originalSky.Atmosphere then
+                v:Destroy()
+            end
+        end
+    end
+end
+
+-- CHILL DARK SKY (Balanced, not too dark)
+local function applyChillDarkSky()
+    clearSkyEffects()
+    
+    Lighting.Technology = Enum.Technology.Future
+    Lighting.Brightness = 0.8
+    Lighting.ExposureCompensation = 0.1
+    Lighting.Ambient = Color3.fromRGB(25, 22, 30)
+    Lighting.OutdoorAmbient = Color3.fromRGB(20, 18, 25)
+    Lighting.ColorShift_Top = Color3.fromRGB(40, 30, 55)
+    Lighting.ColorShift_Bottom = Color3.fromRGB(20, 18, 30)
+    Lighting.FogEnd = 800
+    Lighting.FogStart = 180
+    Lighting.GlobalShadows = true
+    
+    local sky = Instance.new("Sky")
+    sky.Name = "ChillDarkSky"
+    sky.SkyboxBk = "rbxassetid://9994573642"
+    sky.SkyboxDn = "rbxassetid://9994573642"
+    sky.SkyboxFt = "rbxassetid://9994573642"
+    sky.SkyboxLf = "rbxassetid://9994573642"
+    sky.SkyboxRt = "rbxassetid://9994573642"
+    sky.SkyboxUp = "rbxassetid://9994573642"
+    sky.Parent = Lighting
+    
+    local bloom = Instance.new("BloomEffect")
+    bloom.Name = "ChillDarkBloom"
+    bloo
